@@ -34,7 +34,37 @@ async function grid(){if(gridBusy)return;gridBusy=true;try{const d=await get(api
   }
   const weatherIcon=code=>{if(code===0)return '☀️';if([1,2].includes(code))return '🌤️';if(code===3)return '☁️';if([45,48].includes(code))return '🌫️';if([51,53,55,56,57].includes(code))return '🌦️';if([61,63,65,66,67,80,81,82].includes(code))return '🌧️';if([71,73,75,77,85,86].includes(code))return '🌨️';if([95,96,99].includes(code))return '⛈️';return '🌡️'};
   const weatherItem=(parent,title,icon,temp,rain,extra='')=>{const box=document.createElement('div');box.className='forecast-item';const label=document.createElement('div');label.textContent=title;const symbol=document.createElement('div');symbol.className='forecast-icon';symbol.textContent=icon;const degree=document.createElement('strong');degree.textContent=temp;const wet=document.createElement('small');wet.textContent='☔ '+rain;box.append(label,symbol,degree,wet);if(extra){const more=document.createElement('small');more.textContent=extra;box.append(more)}parent.append(box)};
-  async function weather(){try{const d=await get('https://api.open-meteo.com/v1/forecast?latitude=52.43&longitude=10.58&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m,precipitation_probability,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=Europe%2FBerlin&forecast_days=5'),c=d.current||{},h=d.hourly||{},day=d.daily||{};$('temp').textContent=fmt(c.temperature_2m);$('currentWeatherIcon').textContent=weatherIcon(c.weather_code);$('wind').textContent=fmt(c.wind_speed_10m);$('humidity').textContent=fmt(c.relative_humidity_2m,0);const hr=(c.time||'').slice(0,13),i=(h.time||[]).findIndex(x=>x.slice(0,13)===hr);$('rain').textContent=i>=0?fmt(h.precipitation_probability[i],0):'--';$('weatherTime').textContent=new Date().toLocaleTimeString('de-DE');$('weatherStatus').textContent='Aktuelle Wetterdaten';const hours=$('forecastHours'),days=$('forecastDays');hours.replaceChildren();days.replaceChildren();const now=new Date(),hourIndex=(h.time||[]).findIndex(x=>new Date(x).getTime()>now.getTime());for(let j=Math.max(0,hourIndex);j>=0&&j<Math.min(h.time.length,Math.max(0,hourIndex)+5);j++){weatherItem(hours,h.time[j].slice(11,16),weatherIcon(h.weather_code?.[j]),fmt(h.temperature_2m?.[j])+' °C',fmt(h.precipitation_probability?.[j],0)+' %')}for(let j=1;j<Math.min(5,(day.time||[]).length);j++){const date=new Date(day.time[j]+'T12:00:00');weatherItem(days,date.toLocaleDateString('de-DE',{weekday:'long'}),weatherIcon(day.weather_code?.[j]),fmt(day.temperature_2m_max?.[j])+' °C',fmt(day.precipitation_probability_max?.[j],0)+' %','Tiefstwert '+fmt(day.temperature_2m_min?.[j])+' °C')}if(!hours.children.length||!days.children.length)throw Error('Vorhersage fehlt')}catch(e){$('weatherStatus').textContent='Wetter nicht erreichbar: '+e.message;$('forecastHours').textContent='Vorhersage nicht verfügbar';$('forecastDays').textContent='Vorhersage nicht verfügbar'}}
+    let lastHourlyForecast=null;
+  function renderForecastHours(){
+    if(!lastHourlyForecast)return;
+    const h=lastHourlyForecast, hours=$('forecastHours'), times=h.time||[];
+    const now=Date.now();
+    const start=times.findIndex(t=>new Date(t).getTime()>now);
+    hours.replaceChildren();
+    if(start<0){hours.textContent='Keine kommenden Stunden verfügbar';return;}
+    for(let j=start;j<Math.min(times.length,start+5);j++){
+      weatherItem(hours,times[j].slice(11,16),weatherIcon(h.weather_code?.[j]),fmt(h.temperature_2m?.[j])+' °C',fmt(h.precipitation_probability?.[j],0)+' %');
+    }
+  }
+  async function weather(){try{const d=await get('https://api.open-meteo.com/v1/forecast?latitude=52.43&longitude=10.58&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m,precipitation_probability,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=Europe%2FBerlin&forecast_days=5'),c=d.current||{},h=d.hourly||{},day=d.daily||{};$('temp').textContent=fmt(c.temperature_2m);$('currentWeatherIcon').textContent=weatherIcon(c.weather_code);$('wind').textContent=fmt(c.wind_speed_10m);$('humidity').textContent=fmt(c.relative_humidity_2m,0);const hr=(c.time||'').slice(0,13),i=(h.time||[]).findIndex(x=>x.slice(0,13)===hr);$('rain').textContent=i>=0?fmt(h.precipitation_probability[i],0):'--';$('weatherTime').textContent=new Date().toLocaleTimeString('de-DE');$('weatherStatus').textContent='Aktuelle Wetterdaten';const hours=$('forecastHours'),days=$('forecastDays');hours.replaceChildren();days.replaceChildren();lastHourlyForecast=h;renderForecastHours();for(let j=1;j<Math.min(5,(day.time||[]).length);j++){const date=new Date(day.time[j]+'T12:00:00');weatherItem(days,date.toLocaleDateString('de-DE',{weekday:'long'}),weatherIcon(day.weather_code?.[j]),fmt(day.temperature_2m_max?.[j])+' °C',fmt(day.precipitation_probability_max?.[j],0)+' %','Tiefstwert '+fmt(day.temperature_2m_min?.[j])+' °C')}if(!hours.children.length||!days.children.length)throw Error('Vorhersage fehlt')}catch(e){$('weatherStatus').textContent='Wetter nicht erreichbar: '+e.message;$('forecastHours').textContent='Vorhersage nicht verfügbar';$('forecastDays').textContent='Vorhersage nicht verfügbar'}}
+  async function heating(){
+    try{
+      const d=await get(api('/api/heizung'));
+      if(d.status!=='ok'||!d.rooms)throw Error('Heizungsdaten fehlen');
+      for(const [name,tempId,humidityId] of [
+        ['Wohnzimmer','heatLivingTemp','heatLivingHumidity'],
+        ['Zockerhöhle','heatGamingTemp','heatGamingHumidity']
+      ]){
+        const room=d.rooms[name];
+        if(!room||!Number.isFinite(room.temperature_c)||!Number.isFinite(room.humidity_percent))throw Error('Messwerte fehlen: '+name);
+        $(tempId).textContent=fmt(room.temperature_c,1);
+        $(humidityId).textContent=fmt(room.humidity_percent,0);
+      }
+      $('heatStatus').textContent='';
+    }catch(e){
+      $('heatStatus').textContent='Heizungsdaten nicht verfügbar: '+e.message;
+    }
+  }
 $('solarRefresh').addEventListener('click',solar);$('gridRefresh').addEventListener('click',grid);$('weatherRefresh').addEventListener('click',weather);
-solar();battery();grid();htnt();weather();heating();setInterval(solar,10000);setInterval(battery,5000);setInterval(grid,10000);setInterval(htnt,10000);setInterval(weather,900000);setInterval(heating,300000);
+solar();battery();grid();htnt();weather();heating();setInterval(solar,10000);setInterval(battery,5000);setInterval(grid,10000);setInterval(htnt,10000);setInterval(weather,900000);setInterval(renderForecastHours,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderForecastHours()});setInterval(heating,300000);
 })();</script></body></html>
